@@ -46,8 +46,10 @@ main { height: calc(100dvh - 70px); display: grid; grid-template-columns: minmax
   min-height: 0; display: grid; grid-template-rows: 52px minmax(0,1fr) 72px;
   background: radial-gradient(circle, #2a333f 1px, transparent 1.15px) center / 20px 20px, var(--bg);
 }
-.drawing { min-height: 0; min-width: 0 }
-.drawing .tg-canvas {
+.drawing { min-height: 0; min-width: 0; display: grid; grid-template-rows: minmax(0,1fr) auto }
+.drawing .tg-canvas, .drawing .tg-surface {
+  --tg-header: #253044;
+  --tg-mono: var(--mono);
   --tg-bg: transparent;
   --tg-block: #1b222d;
   --tg-border: #48566b;
@@ -98,7 +100,7 @@ select:hover, .focus:hover, .route:hover, .sources button:hover { border-color: 
 .select svg { position: absolute; right: 12px; top: 12px; pointer-events: none; color: var(--muted) }
 p, .muted { font-size: 13px; color: var(--muted); line-height: 1.6 }
 p { margin-top: 14px }
-.stats { margin-top: 22px; display: grid; grid-template-columns: repeat(3,1fr); font-size: 12px; color: var(--muted) }
+.stats { margin: 18px 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; font-size: 12px; color: var(--muted) }
 .stats div + div { border-left: 1px solid var(--border); padding-left: 18px }
 .stats strong { display: block; font: 500 23px/1.2 var(--mono); color: var(--text); margin-bottom: 3px }
 .blockRow { display: flex; gap: 7px }
@@ -126,16 +128,39 @@ dialog p code { color: #c3ccdd; overflow-wrap: anywhere }
 .tabs button[aria-pressed=true] { color: var(--green); background: #1a3935 }
 .tabs .previewToggle { margin-left: auto }
 .preview { margin: 14px 0; border-radius: 7px; overflow: auto; max-height: 53dvh; background: var(--bg) }
-.preview canvas { display: block; margin: auto; max-width: 100%; background: #f4f6fb }
+.preview > canvas { display: block; margin: auto; max-width: 100%; background: #f4f6fb }
 .preview button { font-size: 13px; padding: 8px; margin: 4px }
 pre { max-height: 48dvh; overflow: auto; padding: 18px; background: var(--bg); border-radius: 7px; font-size: 13px }
 dialog a { font-size: 13px; color: var(--green) }
+.choose, .blockRow form { display: flex; padding: 4px; background: var(--bg); border-radius: 8px; margin-bottom: 16px }
+.choose button { flex: 1; padding: 6px; font-size: 13px; font-weight: 600; color: var(--muted) }
+.choose button[aria-pressed=true] { background: #1a3935; color: var(--green) }
+.blockRow form { flex: 1; align-items: center; padding-left: 12px; min-width: 0; margin-bottom: 0; font-family: var(--mono); color: var(--green) }
+.blockRow input { flex: 1; width: 0; background: transparent; padding: 4px; color: inherit; border: 0; font: inherit }
+.blockRow form button, #run-pan { padding: 6px 11px; border: 1px solid #364553; background: var(--raised); font: 600 12px 'Segoe UI', sans-serif }
+.blockRow form button:hover, #run-pan:hover { background: #2a3743 }
+#run-pan:disabled { opacity: .7; cursor: progress }
+#metrics, .readings { display: flex; align-items: center; gap: 14px; flex-wrap: wrap }
+#metrics { margin: 0 24px; padding: 8px 0; color: var(--muted); font-size: 12px; row-gap: 6px }
+.readings { gap: 5px 16px; padding: 5px 0; background: var(--bg) }
+.readings strong { color: var(--green) }
+.readings b { color: var(--text); font: 12px var(--mono) }
+#pan-result { color: var(--text); font: 12px var(--mono); background: var(--bg) }
+.waiting { place-self: center; color: var(--green) }
+aside { scrollbar-width: thin }
+.tabs { flex-wrap: wrap }
 @media (max-width: 840px) {
+  #metrics { margin: 0 16px; gap: 5px 10px; font-size: 11px }
+  .readings { gap: 4px 10px }
+  .readings b, #pan-result { font-size: 11px }
   .subtitle, .hint { display: none }
   section, footer { padding: 17px }
   .legend, .bottom { padding-inline: 16px }
 }
 @media (max-width: 690px) {
+  #metrics { justify-content: center; padding: 1px 0 }
+  .readings { justify-content: center }
+  #run-pan { padding: 4px 9px }
   header { height: 58px; padding: 0 13px }
   header a { margin-right: 14px; gap: 2px; font-size: 12px }
   .logo { margin-right: 7px; width: 22px }

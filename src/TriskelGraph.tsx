@@ -33,6 +33,8 @@ import {
 } from 'react';
 
 import { layout } from './layout/index.js';
+import { BLOCK_METRICS, blockSize } from './metrics.js';
+export { BLOCK_METRICS, blockSize } from './metrics.js';
 
 /** What an edge *is*, which is what it is coloured by. */
 export type EdgeKind = 'flow' | 'taken' | 'not_taken' | 'back';
@@ -84,27 +86,6 @@ export interface TriskelGraphProps {
   style?: CSSProperties;
   /** Accessible name of the drawing. */
   label?: string;
-}
-
-/** Text geometry the default sizing assumes; `style.css` draws at it. */
-export const BLOCK_METRICS = {
-  /** Width of one monospace character at the default font. */
-  charWidth: 6.8,
-  /** Distance between two body lines. */
-  lineHeight: 16,
-  /** Inner padding left of the text. */
-  padX: 8,
-  minWidth: 180,
-} as const;
-
-/** The size a block gets when the caller does not give one: room for every line. */
-export function blockSize(block: CfgBlock): { width: number; height: number } {
-  const lines = block.lines ?? [];
-  const longest = lines.reduce((most, line) => Math.max(most, line.length), block.label.length);
-  return {
-    width: block.width ?? Math.max(BLOCK_METRICS.minWidth, longest * BLOCK_METRICS.charWidth + 2 * BLOCK_METRICS.padX + 2),
-    height: block.height ?? 20 + lines.length * BLOCK_METRICS.lineHeight + 10,
-  };
 }
 
 /** The arrowhead, in layout units. */

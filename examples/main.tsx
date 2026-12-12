@@ -4,10 +4,14 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { TriskelGraph, blockSize, type TriskelGraphHandle, type EdgeKind } from 'triskell-react';
-import { layout } from 'triskell-react/layout';
+import { TriskelGraph, type TriskelGraphHandle, type TriskelCanvasHandle, type EdgeKind } from 'triskell-react';
+import { createScene, unpackScene, type GraphScene } from 'triskell-react/canvas';
+import { Accelerated } from './Accelerated';
+import acceleratedSource from './Accelerated.tsx?raw';
+import { Surface } from './performance';
+import { connections, kinds as edgeKinds, sizes, type Built } from './stress';
 import 'triskell-react/style.css';
 import './showcase.css';
 import { examples, type Example } from './graphs';
@@ -35,7 +39,8 @@ function Icon({ name }: { name: keyof typeof paths }) {
 }
 
 const exampleFiles = [
-  { title: 'React', file: 'Branch.tsx', code: reactSource },
+  { title: 'GPU', file: 'Accelerated.tsx', code: acceleratedSource },
+  { title: 'SVG', file: 'Branch.tsx', code: reactSource },
   { title: 'Canvas', file: 'coordinates.ts', code: canvasSource },
 ];
 
@@ -75,7 +80,7 @@ function Code({ close }: { close: () => void }) {
       {!preview && <button onClick={copy} aria-live="polite"><Icon name="copy"/>{feedback}</button>}
     </div>
     {preview
-      ? <div className="preview">{tab.title === 'React' ? <Branch/> : <CanvasDemo/>}</div>
+      ? <div className="preview">{tab.title === 'GPU' ? <Accelerated/> : tab.title === 'SVG' ? <Branch/> : <CanvasDemo/>}</div>
       : <pre key={tab.file}><code>{tab.code}</code></pre>}
     <a href={repository + '/blob/main/examples/' + tab.file}>{tab.file} on GitHub <Icon name="external"/></a>
   </dialog>;
@@ -83,37 +88,71 @@ function Code({ close }: { close: () => void }) {
 
 const kinds: Record<EdgeKind, string> = { taken: 'True', not_taken: 'False', flow: 'Flow', back: 'Loop' };
 
-function Explorer({ sample, choose }: { sample: Example; choose: (sample: Example) => void }) {
-  const { entry, edges, blocks } = sample;
-  const graph = useRef<TriskelGraphHandle>(null);
-  const [selected, select] = useState(entry);
+interface Loaded {
+  scene: GraphScene;
+  links: Uint32Array;
+  buildMs: number;
+}
+function loadSample(sample: Example): Loaded {
+  const { blocks, edges, entry } = sample;
+  const before = performance.now();
+  const scene = createScene(blocks, edges, entry);
+  return { scene, buildMs: performance.now() - before, links: connections(edges) };
+}
+function inspect({ scene, links }: Loaded, id: number) {
+  const outgoing: { kind: EdgeKind; to: number }[] = [], incoming: number[] = [];
+  for (let i = 0; i < links.length; i += 3) {
+    if (links[i] === id) outgoing.push({ kind: edgeKinds[links[i + 2]!]!, to: links[i + 1]! });
+    if (links[i + 1] === id) incoming.push(links[i]!);
+  }
+  const p = scene.prepared;
+  return { active: p.nodes[p.byId.get(id)!]!, outgoing, incoming };
+}
+type Mode = 'auto' | 'canvas2d' | 'svg';
+type Choice = { id: number; mode: Mode; start: number };
+
+function Explorer({ choice: { id, mode, start }, choose }: { choice: Choice; choose: (choice: Choice) => void }) {
+  const sample = examples[id];
+  const title = sample?.title ?? id.toLocaleString('en-US') + ' blocks';
+  const [data, load] = useState<Loaded | null>(() => sample ? loadSample(sample) : null);
+  const [error, fail] = useState(false);
+  const [selected, select] = useState(sample?.entry ?? Math.floor(id / 2));
   const [zoom, setZoom] = useState(1);
-  // Use the layout-only API with exactly the dimensions and ports used by the React view.
-  const positions = useMemo(() => layout(
-    blocks.map(block => ({ id: block.id, ...blockSize(block) })),
-    edges.map(({ from, to, kind }, id) => ({ id, from, to,
-      port: kind === 'taken' ? 1 : kind === 'not_taken' ? -1 : 0 })),
-    entry,
-  ), [sample]);
-  const active = blocks.find(b => b.id === selected)!;
-  const point = positions.nodes.find(n => n.id === selected)!;
-  const outgoing = edges.filter(e => e.from === selected);
-  const incoming = edges.filter(e => e.to === selected);
-  const overview = blocks.length < 100;
+  const canvas = useRef<TriskelCanvasHandle>(null);
+  const svg = useRef<TriskelGraphHandle>(null);
   const frame = useRef<HTMLDivElement>(null);
+  const detail = useMemo(() => data ? inspect(data, selected) : null, [data, selected]);
+  const small = sample && sample.blocks.length < 100;
+  const graph = mode === 'svg' ? svg : canvas;
+
   useEffect(() => {
-    let raf = 0;
-    const onResize = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => { if (overview) graph.current?.fit(); });
+    if (sample) return;
+    const worker = new Worker(new URL('./stress.worker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = ({ data: result }: MessageEvent<Built>) => {
+      const prepared = unpackScene(result.data);
+      load({ scene: { prepared, algorithm: 'large', entry: 0, regions: 0 },
+        links: result.links, buildMs: result.buildMs });
+      worker.terminate();
     };
-    const observer = new ResizeObserver(onResize);
+    worker.onerror = () => { fail(true); worker.terminate(); };
+    worker.postMessage(id);
+    return () => worker.terminate();
+  }, [sample, id]);
+  useLayoutEffect(() => {
+    if (!data) return;
+    if (!sample) canvas.current?.reveal(selected);
+    if (!small || mode !== 'svg') return;
+    const observer = new ResizeObserver(() => svg.current?.fit());
     observer.observe(frame.current!);
-    return () => { observer.disconnect(); cancelAnimationFrame(raf); };
-  }, [overview]);
-  function visit(id: number) {
-    select(id);
-    if (!overview || zoom > 1.65) graph.current?.reveal(id);
+    return () => observer.disconnect();
+    // Only reposition on a fresh scene or a change of renderer.
+  }, [data, sample, mode, small]);
+  function visit(block: number) {
+    select(block);
+    if (!small || zoom > 1.65) graph.current?.reveal(block);
+  }
+  function change(next: number, renderer: Mode) {
+    choose({ id: next, mode: !examples[next] && renderer === 'svg' ? 'auto' : renderer, start: performance.now() });
   }
   return <main>
     <div className="workspace">
@@ -121,14 +160,18 @@ function Explorer({ sample, choose }: { sample: Example; choose: (sample: Exampl
         {Object.entries(kinds).map(([key, text]) => <span className={key} key={key}><i/>{text}</span>)}
       </div>
       <div className="drawing" ref={frame}>
-        <TriskelGraph ref={graph} blocks={blocks} edges={edges} entry={entry} label={sample.title}
-          selected={selected} onSelect={select} onZoom={setZoom} minZoom={0.005} maxZoom={2.75}
-          style={{ height: '100%' }} />
+        {mode === 'svg' && sample
+          ? <TriskelGraph ref={svg} blocks={sample.blocks} edges={sample.edges} entry={sample.entry} label={title}
+              selected={selected} onSelect={select} onZoom={setZoom} minZoom={0.005} maxZoom={2.75}
+              style={{ height: '100%' }} />
+          : data ? <Surface key={mode} graph={canvas} scene={data.scene} title={title} backend={mode === 'svg' ? 'auto' : mode}
+              select={select} selected={selected} onZoom={setZoom} start={start} buildMs={data.buildMs}/>
+          : <div className="waiting" role="status">{error ? 'Could not load the graph. Choose another example.' : 'Building ' + title + '…'}</div>}
       </div>
       <div className="bottom">
         <div className="zoom">
           <button title="Zoom out" aria-label="Zoom out" onClick={() => graph.current?.zoomBy(0.8)}><Icon name="minus"/></button>
-          <output>{Math.round(zoom * 100)}%</output>
+          <output>{+(zoom * 100).toFixed(zoom < .1 ? 2 : 0)}%</output>
           <button title="Zoom in" aria-label="Zoom in" onClick={() => graph.current?.zoomBy(1.25)}><Icon name="plus"/></button>
           <button title="Fit graph" onClick={() => graph.current?.fit()}><Icon name="fit"/>Fit</button>
         </div>
@@ -137,43 +180,65 @@ function Explorer({ sample, choose }: { sample: Example; choose: (sample: Exampl
     </div>
     <aside aria-label="Graph inspector">
       <section>
-        <label htmlFor="sample">Example</label>
+        <div className="choose">
+          <button aria-pressed={!!sample} onClick={() => change(0, mode)}>Examples</button>
+          <button aria-pressed={!sample} onClick={() => change(10000, mode)}>Stress test</button>
+        </div>
+        <label htmlFor="sample">{sample ? 'Example' : 'Stress graph'}</label>
         <div className="select">
-          <select id="sample" value={examples.indexOf(sample)} onChange={e => choose(examples[Number(e.target.value)]!)}>
-            {examples.map((s, i) => <option value={i} key={s.title}>{s.title}</option>)}
+          <select id="sample" value={id} onChange={e => change(Number(e.target.value), mode)}>
+            <optgroup label="Examples">
+              {examples.map((s, i) => <option value={i} key={s.title}>{s.title}</option>)}
+            </optgroup>
+            <optgroup label="Stress tests">
+              {sizes.map(n => <option value={n} key={n}>{n.toLocaleString('en-US')} blocks</option>)}
+            </optgroup>
           </select><Icon name="down"/>
         </div>
-        <p>{sample.summary}</p>
-        <div className="stats">
-          <div><strong>{blocks.length}</strong>Blocks</div>
-          <div><strong>{edges.length}</strong>Edges</div>
-          <div><strong>{positions.regions}</strong>Regions</div>
+        <p>{sample?.summary ?? 'Parallel branches, loops and a shared exit. Fit the full graph or enter a block ID to jump to it.'}</p>
+        {data && <div className="stats">
+          <div><strong>{data.scene.prepared.nodes.length.toLocaleString('en-US')}</strong>Blocks</div>
+          <div><strong>{(data.links.length / 3).toLocaleString('en-US')}</strong>Edges</div>
+          {sample && <div><strong>{data.scene.regions}</strong>Regions</div>}
+        </div>}
+        <label htmlFor="backend">Renderer</label>
+        <div className="select">
+          <select id="backend" value={mode} disabled={!data} onChange={e => change(id, e.target.value as Mode)}>
+            <option value="auto">Auto · prefer WebGL 2</option><option value="canvas2d">Canvas 2D</option>
+            {sample && <option value="svg">SVG</option>}
+          </select><Icon name="down"/>
         </div>
       </section>
-      <section>
+      {detail && <section>
         <label htmlFor="block">Selected block</label>
         <div className="blockRow">
-          <div className="select">
+          {sample ? <div className="select">
             <select id="block" value={selected} onChange={e => visit(Number(e.target.value))}>
-              {blocks.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
+              {sample.blocks.map(b => <option key={b.id} value={b.id}>{b.label}</option>)}
             </select><Icon name="down"/>
-          </div>
+          </div> : <form onSubmit={event => {
+            event.preventDefault();
+            visit(Number(new FormData(event.currentTarget).get('block')));
+          }}>
+            <span>B</span><input key={selected} name="block" id="block" type="number" min={0} max={id - 1} required defaultValue={selected}/>
+            <button type="submit">Go</button>
+          </form>}
           <button className="focus" aria-label="Centre selected block" title="Centre selected block"
             onClick={() => graph.current?.reveal(selected)}><Icon name="target"/></button>
         </div>
         <div className="details">
-          <code>{active.lines?.join('\n')}</code>
-          <small>x {Math.round(point.x)} &nbsp; y {Math.round(point.y)}</small>
+          <code>{detail.active.body.join('\n')}</code>
+          <small>x {Math.round(detail.active.x)} &nbsp; y {Math.round(detail.active.y)}</small>
         </div>
         <div className="routeTitle">Outgoing</div>
-        {!outgoing.length && <span className="muted">End of routine</span>}
-        {outgoing.map(({ kind = 'flow', to }, i) => <button key={i} className={'route ' + kind} onClick={() => visit(to)}>
+        {!detail.outgoing.length && <span className="muted">End of routine</span>}
+        {detail.outgoing.map(({ kind, to }, i) => <button key={i} className={'route ' + kind} onClick={() => visit(to)}>
           <i/>{kinds[kind]}<strong>B{to}</strong><Icon name="arrow"/>
         </button>)}
         <div className="routeTitle">Incoming</div>
-        {!incoming.length && <span className="muted">Entry point</span>}
-        <div className="sources">{incoming.map(({ from }, i) => <button key={i} onClick={() => visit(from)}>B{from}</button>)}</div>
-      </section>
+        {!detail.incoming.length && <span className="muted">Entry point</span>}
+        <div className="sources">{detail.incoming.map((from, i) => <button key={i} onClick={() => visit(from)}>B{from}</button>)}</div>
+      </section>}
       <footer>
         <a href={import.meta.env.PROD ? './notices.txt' : repository + '/blob/main/LICENSE'}>MPL 2.0 &amp; notices</a>
         <a href="https://github.com/triskellib/triskel">Based on triskel <Icon name="external"/></a>
@@ -183,7 +248,11 @@ function Explorer({ sample, choose }: { sample: Example; choose: (sample: Exampl
 }
 
 function App() {
-  const [sample, choose] = useState(() => examples[matchMedia('(max-width: 840px)').matches ? 1 : 0]!);
+  const [choice, choose] = useState<Choice>(() => {
+    const count = Number(new URLSearchParams(location.search).get('blocks'));
+    const id = sizes.includes(count) ? count : matchMedia('(max-width: 840px)').matches ? 1 : 0;
+    return { id, mode: 'auto', start: performance.now() };
+  });
   const [showCode, toggle] = useState(false);
   return <>
     <header>
@@ -196,7 +265,7 @@ function App() {
       <a href={repository}>GitHub <Icon name="external"/></a>
       <button className="primary" onClick={() => toggle(true)}><Icon name="code"/>View code</button>
     </header>
-    <Explorer key={sample.title} sample={sample} choose={choose} />
+    <Explorer key={choice.id} choice={choice} choose={choose} />
     {showCode && <Code close={() => toggle(false)}/>}
   </>;
 }

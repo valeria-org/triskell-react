@@ -14,8 +14,10 @@ export {
   type TriskelGraphHandle,
   type TriskelGraphProps,
 } from './TriskelGraph.js';
+export { TriskelCanvas, type TriskelCanvasHandle, type TriskelCanvasProps, type CanvasFrame } from './TriskelCanvas.js';
 export {
   layout,
+  layoutLarge,
   type InputEdge,
   type InputNode,
   type LaidOutEdge,
