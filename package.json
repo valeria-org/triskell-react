@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Control-flow graph layout and React view: a TypeScript port of triskel (\"Towards better CFG layouts\")",
   "license": "MPL-2.0",
+  "homepage": "https://valeria-org.github.io/triskell-react/",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/valeria-org/triskell-react.git"
@@ -36,8 +37,10 @@
     "dist"
   ],
   "scripts": {
+    "showcase": "npm run build && vite examples --open",
+    "build:showcase": "npm run build && vite build examples --base ./ && node examples/notices.mjs",
     "build": "tsc -p tsconfig.build.json && node -e \"require('node:fs').copyFileSync('src/style.css', 'dist/style.css')\"",
-    "check": "tsc -p tsconfig.json && vitest run",
+    "check": "npm run build && tsc -p tsconfig.json && vitest run",
     "test": "vitest run",
     "prepare": "npm run build"
   },
@@ -46,8 +49,11 @@
   },
   "devDependencies": {
     "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.7",
     "react": "^18.3.1",
+    "react-dom": "^18.3.1",
     "typescript": "^5.9.3",
+    "vite": "^8.4.2",
     "vitest": "^2.1.9"
   }
 }
