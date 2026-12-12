@@ -2,6 +2,13 @@
 
 Control-flow-graph layout for the browser, and a React view that draws it.
 
+**[Open the interactive graph explorer](https://valeria-org.github.io/triskell-react/)**
+
+Follow true and false branches, step through a loop or explore a 319-block
+routine from Dear ImGui. Select a block to see its incoming and outgoing
+edges. Choose **View code** to run the same sign test in
+[React](examples/Branch.tsx) or with the [layout engine and Canvas](examples/coordinates.ts).
+
 The layout is a TypeScript port of [**triskel**](https://github.com/triskellib/triskel),
 the CFG layout engine that accompanies the paper
 [*Towards Better CFG Layouts*](https://hal.science/hal-04996939). Rather than
@@ -95,8 +102,9 @@ export function Function() {
   pans, and dragging over a block selects its text. A click on a block calls
   `onSelect`; a drag that panned does not.
 - **Opening.** The graph opens centred on `entry`.
-- **Handle.** `fit()` fits the whole routine in the window; `reveal(id)`
-  centres a block at readable size.
+- **Handle.** `fit()` fits the whole routine in the window. `reveal(id)`
+  centres a block at readable size. `zoomBy(1.25)` zooms in by 25% around
+  the centre of the viewport.
 - **Sizing.** A block is sized to hold its label and every line
   (`blockSize`, `BLOCK_METRICS`). Pass `width`/`height` on a block to size it
   yourself.
@@ -167,11 +175,19 @@ Stated because a port that quietly diverges is worse than one that says so.
 
 ## Develop
 
+Use Node.js 22.12 or later and run these commands from the repository root.
+
 ```sh
-npm install
-npm run check   # typecheck and tests
-npm run build   # dist/
+npm ci
+npm run check           # build, typecheck and run tests
+npm run showcase        # open the local graph explorer
+npm run build:showcase  # static site in examples/dist/
 ```
+
+The [explorer](examples/main.tsx) uses the package exports, so the example
+imports work in a separate project. The React example exports a `Branch`
+component. The layout example exports `draw(ctx)` for a 2D canvas context.
+Run `npm run build` to refresh `dist/` after changing library code.
 
 The tests assert properties, not coordinates: the entry on top, edges
 starting at their source and ending at their target, no overlapping blocks,

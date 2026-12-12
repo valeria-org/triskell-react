@@ -60,6 +60,8 @@ export interface CfgEdge {
 export interface TriskelGraphHandle {
   /** Shrink (or grow) until the whole routine is in the window, centred. */
   fit(): void;
+  /** Scale about the viewport centre, within the configured zoom bounds. */
+  zoomBy(factor: number): void;
   /** Readable size, centred on block `id`. Unknown ids are ignored. */
   reveal(id: number): void;
 }
@@ -261,6 +263,9 @@ export const TriskelGraph = forwardRef<TriskelGraphHandle, TriskelGraphProps>(fu
   useImperativeHandle(
     ref,
     () => ({
+      zoomBy(factor) {
+        if (Number.isFinite(factor) && factor > 0) zoomTo(zoom * factor);
+      },
       fit() {
         const element = canvas.current;
         if (!element || drawn.nodes.length === 0) return;
@@ -274,7 +279,7 @@ export const TriskelGraph = forwardRef<TriskelGraphHandle, TriskelGraphProps>(fu
         if (node) zoomAndCentre(clamp(1), node.x + node.width / 2, node.y + node.height / 2);
       },
     }),
-    [drawn, clamp, zoomAndCentre],
+    [drawn, clamp, zoomAndCentre, zoom, zoomTo],
   );
 
   // Dragging pans. A graph is panned far more often than any block in it is
