@@ -79,8 +79,12 @@ export function Overview() {
 
 The default backend uploads blocks and edge segments once to WebGL 2. A
 foreground canvas draws labels, arrows and selection at the current detail
-level. Canvas 2D takes over on unsupported browsers or context loss. Set
-`backend="canvas2d"` to force it. Apply colours on `.tg-surface` with
+level. Automatic mode uses Canvas 2D on known software rasterizers, on
+unsupported browsers or after context loss. Set `backend="canvas2d"` to
+force it or `backend="webgl2"` to try WebGL even in software. Large Canvas
+2D overviews cache one bitmap of up to four megapixels at the current
+zoom. Picking and selection keep using the original geometry.
+Apply colours on `.tg-surface` with
 `--tg-bg`, `--tg-block`, `--tg-header`, `--tg-text`, `--tg-accent` and the edge
 colours. Set `--tg-mono` to a monospace font family.
 
