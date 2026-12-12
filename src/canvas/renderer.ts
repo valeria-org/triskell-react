@@ -4,7 +4,7 @@
  * file, You can obtain one at https://mozilla.org/MPL/2.0/.
  */
 
-import { drawFrame, type FrameStats, type Palette } from './draw.js';
+import { drawFrame, overviewOnlyAt, type FrameStats, type Palette } from './draw.js';
 import type { Prepared, Size, Viewport } from './model.js';
 import { createGpuRenderer, type GpuRenderer } from './webgl.js';
 
@@ -40,14 +40,35 @@ export function createRenderer(
   let disposed = false;
   let last: [Viewport, Size, number | null] | undefined;
   let priorWidth = -1, priorHeight = -1;
+  let raster: { image: HTMLCanvasElement; scale: number; dpr: number; margin: number } | undefined;
+
+  // Only cache an overview if it fits a single bounded bitmap. Node picking,
+  // exact visibility and the selection tag still use the original scene.
+  function overview(scale: number, dpr: number) {
+    if (scene.nodes.length < 5000 || !overviewOnlyAt(scene, scale)) return;
+    if (raster?.scale === scale && raster.dpr === dpr) return raster;
+    const margin = 4;
+    const width = Math.ceil((scene.width * scale + 2 * margin) * dpr);
+    const height = Math.ceil((scene.height * scale + 2 * margin) * dpr);
+    if (width > 4096 || height > 4096 || width * height > 4_194_304) return;
+    const image = raster?.image ?? document.createElement('canvas');
+    image.width = width;
+    image.height = height;
+    const target = image.getContext('2d');
+    if (!target) return;
+    drawFrame(target, scene, { x: -margin / scale, y: -margin / scale, scale },
+      { w: width / dpr, h: height / dpr, dpr }, { ...palette, bg: 'transparent' }, null);
+    return raster = { image, scale, dpr, margin };
+  }
   function enable() {
     if (disposed || backend === 'canvas2d' || !canvas.parentElement) return;
     try {
-      gpu = createGpuRenderer(layer, scene, palette);
+      gpu = createGpuRenderer(layer, scene, palette, backend === 'auto');
     } catch {
       gpu = null;
     }
     if (!gpu) return;
+    raster = undefined;
     if (getComputedStyle(canvas).position === 'static') canvas.style.position = 'relative';
     canvas.style.backgroundColor = 'transparent';
     canvas.before(layer);
@@ -61,6 +82,7 @@ export function createRenderer(
     canvas.style.backgroundColor = background;
   }
   function lost(e: Event) {
+    if (!gpu) return;
     e.preventDefault();
     disable();
     if (invalidate) invalidate();
@@ -91,7 +113,8 @@ export function createRenderer(
       }
       gpu.draw(viewport, size);
     }
-    const stats = drawFrame(ctx!, scene, viewport, size, palette, selected, !!gpu);
+    const geometry = gpu ? true : overview(viewport.scale, dpr);
+    const stats = drawFrame(ctx!, scene, viewport, size, palette, selected, geometry);
     return { ...stats, backend: gpu ? 'webgl2' : 'canvas2d' };
   }
 
@@ -109,6 +132,7 @@ export function createRenderer(
       disable();
       gl?.getExtension('WEBGL_lose_context')?.loseContext();
       last = undefined;
+      raster = undefined;
     },
   };
 }

@@ -193,10 +193,24 @@ function colors(p: Palette) {
 }
 
 /** Owns a dedicated canvas. The caller composites text and selection above it. */
-export function createGpuRenderer(canvas: HTMLCanvasElement, p: Prepared, pal: Palette): GpuRenderer | null {
-  const context = canvas.getContext('webgl2', { depth: false, stencil: false, antialias: false });
+export function createGpuRenderer(
+  canvas: HTMLCanvasElement, p: Prepared, pal: Palette, preferHardware = false,
+): GpuRenderer | null {
+  const context = canvas.getContext('webgl2', {
+    depth: false, stencil: false, antialias: false, failIfMajorPerformanceCaveat: preferHardware,
+  });
   if (!context || context.isContextLost()) return null;
   const gl = context;
+  // Some browsers still return a software context with the caveat flag.
+  // Avoid uploading a whole graph to a CPU rasterizer in automatic mode.
+  if (preferHardware) {
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    if (/swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render driver/i.test(renderer)) {
+      gl.getExtension('WEBGL_lose_context')?.loseContext();
+      return null;
+    }
+  }
 
   const program = gl.createProgram();
   const buffer = gl.createBuffer();

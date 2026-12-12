@@ -200,6 +200,12 @@ const CHIP_H = 16;
 const GREEK_FROM = 0.1;
 const GREEK_MAX = 24_000;
 
+/** Below this threshold the graph geometry has no screen-space labels. */
+export function overviewOnlyAt(p: Prepared, scale: number) {
+  return scale < GREEK_FROM &&
+    (p.maxHeight * scale < CHIP_H - 2 || p.maxWidth * scale < CHIP_CHAR * 4 + 10);
+}
+
 function box(path: Path2D, x: number, y: number, w: number, h: number, round: boolean): void {
   if (round && typeof path.roundRect === 'function') path.roundRect(x, y, w, h, RADIUS);
   else path.rect(x, y, w, h);
@@ -213,17 +219,22 @@ export function drawFrame(
   size: Size,
   pal: Palette,
   selectedId: number | null,
-  /** Draw labels, arrows and selection over a separate GPU geometry layer. */
-  overlay = false,
+  /** Draw over a separate GPU layer (true) or a cached overview raster. */
+  overlay: boolean | { image: HTMLCanvasElement; margin: number } = false,
 ): FrameStats {
   const { w, h, dpr } = size;
   const lod = lodAt(vp.scale);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   // CSS backgrounds can be transparent or translucent in either backend.
   ctx.clearRect(0, 0, w, h);
-  if (!overlay) {
+  if (overlay !== true) {
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, w, h);
+    if (overlay) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(overlay.image, Math.round((-vp.x * vp.scale - overlay.margin) * dpr),
+        Math.round((-vp.y * vp.scale - overlay.margin) * dpr));
+    }
   }
 
   const selected = selectedId === null ? undefined : p.byId.get(selectedId);
@@ -232,8 +243,7 @@ export function drawFrame(
     sel.x <= vp.x + w / vp.scale && sel.y <= vp.y + h / vp.scale;
   // No labels or arrows can fit. GPU geometry is resident, so there is no
   // reason to enumerate a whole graph just to draw the selection tag.
-  const overviewOnly = overlay && vp.scale < GREEK_FROM &&
-    (p.maxHeight * vp.scale < CHIP_H - 2 || p.maxWidth * vp.scale < CHIP_CHAR * 4 + 10);
+  const overviewOnly = overlay && overviewOnlyAt(p, vp.scale);
   const seen = overviewOnly ? { nodes: [], edges: [] } : onScreen(p, vp, w, h);
   const s = vp.scale * dpr;
   ctx.setTransform(s, 0, 0, s, -vp.x * s, -vp.y * s);

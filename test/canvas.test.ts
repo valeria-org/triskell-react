@@ -9,6 +9,8 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { drawFrame, edgePath, legendOf, type Palette } from '../src/canvas/draw.js';
+import { createGpuRenderer } from '../src/canvas/webgl.js';
+import { createRenderer } from '../src/canvas/renderer.js';
 import { hitTest, lodAt, onScreen, prepare, prepareLayout, visibleCounts, zoomAt, type CanvasLayout } from '../src/canvas/model.js';
 
 /** The sink's calls, as `M x y` / `L x y`. */
@@ -138,6 +140,48 @@ function context() {
   };
 }
 afterEach(() => vi.unstubAllGlobals());
+
+test.each(['ANGLE (SwiftShader Device)', 'llvmpipe', 'Microsoft Basic Render Driver'])(
+  'auto skips software WebGL before allocating geometry on %s', renderer => {
+    const loseContext = vi.fn();
+    const gl = {
+      isContextLost: () => false,
+      getExtension: (name: string) => name === 'WEBGL_lose_context' ? { loseContext } : null,
+      getParameter: () => renderer,
+      createProgram: vi.fn(),
+    };
+    const canvas = { getContext: () => gl } as unknown as HTMLCanvasElement;
+    expect(createGpuRenderer(canvas, prepareLayout(layout), palette, true)).toBeNull();
+    expect(gl.createProgram).not.toHaveBeenCalled();
+    expect(loseContext).toHaveBeenCalledOnce();
+  });
+
+test('2D overview reuses a bounded raster on pan and refreshes it on zoom', () => {
+  const p = prepareLayout({
+    width: 20000, height: 10000, edges: [],
+    nodes: Array.from({ length: 5000 }, (_, id) => ({
+      id, x: id % 100 * 200, y: Math.floor(id / 100) * 200, w: 100, h: 40, label: String(id),
+    })),
+  });
+  const foreground = { ...context(), drawImage: vi.fn() };
+  const cached = context();
+  const element = () => ({ getContext: () => cached, style: {}, remove: vi.fn(),
+    setAttribute: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn() });
+  vi.stubGlobal('document', { createElement: element });
+  const canvas = { ...element(), getContext: () => foreground } as unknown as HTMLCanvasElement;
+  const view = createRenderer(canvas, p, palette, 'canvas2d');
+  view.draw({ x: 0, y: 0, scale: .01 }, size, null);
+  const seen = view.draw({ x: 1000, y: 0, scale: .01 }, size, 10);
+  expect(seen.nodes).toBe(4750);
+  expect(cached.clearRect).toHaveBeenCalledOnce();
+  expect(foreground.drawImage).toHaveBeenLastCalledWith(expect.anything(), -28, -8);
+  expect(foreground.fillText).toHaveBeenCalledOnce();
+  view.draw({ x: 0, y: 0, scale: .02 }, size, null);
+  expect(cached.clearRect).toHaveBeenCalledTimes(2);
+  view.draw({ x: 0, y: 0, scale: 1 }, size, null);
+  expect(foreground.drawImage).toHaveBeenCalledTimes(3);
+  view.dispose();
+});
 
 const palette = { edge: { back: '#abc' }, accent: '#abc', bg: 'transparent', node: '#123' } as Palette;
 const size = { w: 400, h: 160, dpr: 2 };
