@@ -1,13 +1,16 @@
 # triskell-react
 
-Control-flow-graph layout for the browser, and a React view that draws it.
+Control-flow graph layout for the browser with WebGL 2, Canvas 2D and SVG views.
 
 **[Open the interactive graph explorer](https://valeria-org.github.io/triskell-react/)**
 
 Follow true and false branches, step through a loop or explore a 319-block
 routine from Dear ImGui. Select a block to see its incoming and outgoing
-edges. Choose **View code** to run the same sign test in
-[React](examples/Branch.tsx) or with the [layout engine and Canvas](examples/coordinates.ts).
+edges. Choose **View code** to run the same sign test with
+[accelerated React](examples/Accelerated.tsx), [SVG](examples/Branch.tsx) or
+[layout coordinates and Canvas](examples/coordinates.ts).
+Try the [100,000-block stress test](https://valeria-org.github.io/triskell-react/?blocks=100000).
+Select **Fit** for the overview, then **Test pan** to measure frame intervals.
 
 The layout is a TypeScript port of [**triskel**](https://github.com/triskellib/triskel),
 the CFG layout engine that accompanies the paper
@@ -60,7 +63,52 @@ has no dependencies at all.
 
 ## Use
 
-### The React view
+### Accelerated canvas
+
+```tsx
+import { TriskelCanvas } from 'triskell-react';
+
+const blocks = [{ id: 1, label: 'Entry' }, { id: 2, label: 'Return' }];
+const edges = [{ from: 1, to: 2 }];
+
+export function Overview() {
+  return <TriskelCanvas blocks={blocks} edges={edges} entry={1}
+    initialView="fit" style={{ height: 600 }} onSelect={console.log} />;
+}
+```
+
+The default backend uploads blocks and edge segments once to WebGL 2. A
+foreground canvas draws labels, arrows and selection at the current detail
+level. Canvas 2D takes over on unsupported browsers or context loss. Set
+`backend="canvas2d"` to force it. Apply colours on `.tg-surface` with
+`--tg-bg`, `--tg-block`, `--tg-header`, `--tg-text`, `--tg-accent` and the edge
+colours. Set `--tg-mono` to a monospace font family.
+
+The canvas accepts the SVG view's block, edge, selection and zoom props.
+Drag to pan, pinch or use the wheel to zoom, or focus the canvas and use
+the arrow keys, +, −, 0 (fit) and Home (entry). `TriskelCanvasHandle`
+also provides `getViewport()`, `setViewport({ x, y, scale })` and
+`panBy(dx, dy)`. The viewport origin is in graph units and pan distances
+are in CSS pixels. `onFrame` reports the active backend, visible counts,
+detail level, viewport and CPU time spent issuing drawing commands.
+
+Keep the block and edge arrays stable while navigating. The default layout
+switches to `layoutLarge` at 1,000 blocks or 3,000 edges. This iterative
+layout uses ranked rows and orthogonal channels, skips crossing minimisation
+and reports zero regions because it skips SESE analysis. Crossings between
+edges remain possible. Choose `layoutMode="regions"` or `"large"` explicitly
+to override the threshold. The SVG view always uses the region layout.
+
+For large inputs, move `createScene` off the main thread as in the
+[showcase worker](examples/stress.worker.ts). The `triskell-react/canvas`
+entry point runs without React. Use `packScene(scene.prepared)` in the
+worker, transfer the returned buffers once and use `unpackScene(data)`
+to restore the prepared graph before passing `scene` to the component.
+Transferring those buffers consumes the worker's spatial indexes.
+For graphs with existing coordinates, use `prepareLayout` and
+`createRenderer` directly. Call `dispose()` on unmount or scene changes.
+
+### SVG with selectable text
 
 ```tsx
 import { useRef } from 'react';
@@ -147,7 +195,14 @@ edge leaves from the middle.
 
 ## How the port differs from triskel
 
-Stated because a port that quietly diverges is worse than one that says so.
+The [initial import](https://github.com/valeria-org/triskell-react/commit/9a348733f4ac6c717afc6d38c6b9507cafcac515)
+identifies the region layout as a port. Its
+[cycle equivalence pass](src/layout/sese.ts#L124-L155) follows the
+[C++ highpoint and capping-edge logic](https://github.com/triskellib/triskel/blob/196ba112eba992c1460af3097c038defcf7a7e45/lib/src/analysis/sese.cpp#L88-L125).
+The [layering and ordering passes](src/layout/sugiyama.ts#L415-L500) retain
+the [feasible tree construction](https://github.com/triskellib/triskel/blob/196ba112eba992c1460af3097c038defcf7a7e45/lib/src/layout/sugiyama/network_simplex.cpp#L117-L145)
+and [24 alternating ordering passes](https://github.com/triskellib/triskel/blob/196ba112eba992c1460af3097c038defcf7a7e45/lib/src/layout/sugiyama/vertex_ordering.cpp#L110-L117).
+The project retains the [upstream MPL 2.0 licence](https://github.com/triskellib/triskel/blob/196ba112eba992c1460af3097c038defcf7a7e45/LICENSE).
 
 - **Layering** ports only the feasible-tree phase of network simplex, because
   that is all the original runs. Its own source says "the rest of network
@@ -161,8 +216,7 @@ Stated because a port that quietly diverges is worse than one that says so.
   crossing count that respects them, are this port's addition.
 - **Phantom nodes**, which the original inserts to factor out common edge
   paths, are not ported.
-- **The RTree** the original's renderers use for hit-testing is not needed:
-  the graph is SVG, so hit-testing is the DOM's.
+- **Hit testing** uses the DOM for SVG and packed spatial indexes for canvas.
 
 | File | |
 |---|---|
@@ -171,7 +225,9 @@ Stated because a port that quietly diverges is worse than one that says so.
 | `src/layout/sese.ts` | cycle equivalence, and the program structure tree |
 | `src/layout/sugiyama.ts` | what one region gets: layering, ordering, coordinates |
 | `src/layout/index.ts` | the recursive region driver, and the public API |
-| `src/TriskelGraph.tsx` | the React view |
+| `src/layout/large.ts` | the large graph layout |
+| `src/canvas/` | spatial indexes, worker transfer and both canvas backends |
+| `src/TriskelGraph.tsx`, `src/TriskelCanvas.tsx` | the React views |
 
 ## Develop
 
@@ -182,7 +238,20 @@ npm ci
 npm run check           # build, typecheck and run tests
 npm run showcase        # open the local graph explorer
 npm run build:showcase  # static site in examples/dist/
+npm run bench:layout    # 50,000 blocks on four shapes, layout only
+npx vite preview examples --port 4217 --strictPort --host 127.0.0.1
 ```
+
+With the preview running, use `npm run bench:browser` in a second terminal
+with Chrome or Chromium installed. Set `CHROME_PATH` to override detection,
+`SIZES=2000,10000` to shorten the run or `NO_WEBGL=1` to test fallback.
+The test visits the examples and measures detail and overview pans at
+1,440 × 900. **Build** measures layout and spatial indexing. **Ready**
+measures selection to first frame submission, including worker startup,
+generation, transfer and renderer setup for a fresh stress graph. The pan
+test warms up for eight frames and measures 120 intervals between draws.
+The p95 interval and p95 CPU draw time are separate. Neither measures
+display latency or guarantees a frame rate on other hardware.
 
 The [explorer](examples/main.tsx) uses the package exports, so the example
 imports work in a separate project. The React example exports a `Branch`

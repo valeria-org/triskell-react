@@ -31,6 +31,10 @@
       "types": "./dist/layout/index.d.ts",
       "import": "./dist/layout/index.js"
     },
+    "./canvas": {
+      "types": "./dist/canvas/index.d.ts",
+      "import": "./dist/canvas/index.js"
+    },
     "./style.css": "./dist/style.css"
   },
   "files": [
@@ -42,6 +46,8 @@
     "build": "tsc -p tsconfig.build.json && node -e \"require('node:fs').copyFileSync('src/style.css', 'dist/style.css')\"",
     "check": "npm run build && tsc -p tsconfig.json && vitest run",
     "test": "vitest run",
+    "bench:layout": "npm run build && node bench/layout.mjs",
+    "bench:browser": "node bench/browser.mjs",
     "prepare": "npm run build"
   },
   "peerDependencies": {
@@ -50,6 +56,7 @@
   "devDependencies": {
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.7",
+    "playwright-core": "^1.66.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "typescript": "^5.9.3",

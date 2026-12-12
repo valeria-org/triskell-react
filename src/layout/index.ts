@@ -27,6 +27,7 @@ import { Sese, type Region } from './sese.js';
 import { X_GUTTER, Y_GUTTER, sugiyama } from './sugiyama.js';
 
 export type { Point } from './graph.js';
+export { layoutLarge } from './large.js';
 
 /** A block to place. */
 export interface InputNode {
